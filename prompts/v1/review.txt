@@ -1,0 +1,2 @@
+Review cultural accuracy, readability, spacing and balance. Flag defects for human review.
+When given two images, the first is the reference and the second is the candidate. Compare background, framing, focal subjects, placement and text hierarchy. Identify missing or substituted motifs and recommend concrete corrections.

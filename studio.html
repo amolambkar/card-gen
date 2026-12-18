@@ -1,0 +1,399 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Patrika · Invitation studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f2ea;color:#342922;font:15px/1.5 system-ui}header{display:flex;align-items:center;gap:16px;padding:14px 5%;background:#38242b;color:#fff8ea}b,h2{font:normal 30px Georgia;margin:0}header span{color:#eac595;font-size:12px;letter-spacing:2px;text-transform:uppercase}
+main{display:grid;grid-template-columns:minmax(310px,410px) 1fr;gap:4vw;margin:26px auto;padding:0 4%;max-width:1440px}
+section{background:#fffdf9;border:1px solid #ded5c8;border-radius:14px;padding:20px;margin-bottom:14px}
+button,input,select,textarea,a{font:inherit;border:1px solid #d9cec0;padding:9px 12px;border-radius:7px;background:white;color:inherit;margin:4px 0}
+button,a{cursor:pointer;display:inline-block;margin-right:5px;text-decoration:none}button:hover,a:hover{border-color:#962e48}button:first-of-type,a{background:#862b44;color:white}input:not([type=checkbox]),select,textarea{width:100%}label,small,summary{display:block;color:#745e50;font-size:13px;margin-top:7px}
+article{position:sticky;top:18px;align-self:start;text-align:center}svg{display:block;width:100%;height:auto;max-height:81vh;filter:drop-shadow(0 9px 15px #34292222)}#stage{margin:auto;width:100%}#issue{color:#aa203d}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 monospace}aside{min-width:0}summary{cursor:pointer;font-weight:bold}#busy{margin-left:auto}#ledger{background:#eee6d8}
+@media(max-width:740px){main{display:flex;flex-direction:column}article{order:-1;position:relative;top:0;width:100%}svg{max-height:58vh}}
+@media print{header,aside,article>:not(#stage){display:none}main{display:block;margin:0;padding:0}svg{max-height:none;filter:none}article{position:static}}
+.versions{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:9px 0}
+.versions button{display:grid;align-content:start;gap:7px;min-width:0;margin:0;background:white;color:#654758;font-size:13px;padding:8px}
+.versions button[aria-pressed=true]{border-color:#8a2443;box-shadow:inset 0 0 0 1px #8a2443;background:#fff4f5;color:#791738}
+.versions img,.versions span{width:100%;height:58px;object-fit:contain;overflow:auto;overflow-wrap:anywhere;line-height:1.35;align-content:center}
+.versions button:disabled{opacity:.55;cursor:default}
+</style>
+<header><b>Patrika</b><span>Invitation studio</span><div id="busy"></div></header>
+<main><aside><section id="start">
+<select id="historyList"><option>New invitation</option></select>
+<div id="intake"><h2>Choose a design</h2>
+<select id="mode"><option>Royal Peshwai</option><option>Royal Paithani</option><option>Mangalsutra</option><option value="licensed">Convert licensed artwork</option><option value="inspiration">Create from inspiration</option></select>
+<div id="upload" hidden><input id="file" type="file" accept="image/jpeg,image/png,image/webp">
+<textarea id="brief">Maharashtrian wedding in Marathi</textarea>
+<label><input type="checkbox" id="rights"> I have permission to use this artwork. I removed private details and will preserve watermarks.</label></div>
+<button id="create">Start invitation</button></div></section>
+<section id="ledger"></section><section id="actions"></section><div id="controls"></div></aside>
+<article><div id="stage"></div><p id="issue"></p><div id="tools"></div></article></main>
+<script>
+const embedded=/*embedded*/null, $=id=>document.getElementById(id)
+let job,svg,settings,valid=false,working=false,values,drag
+function el(tag,parent,text,props={}){
+ const node=document.createElement(tag);node.textContent=text;Object.assign(node,props);parent.append(node);return node
+}
+function button(title,fn,parent=$('actions')){return el('button',parent,title,{onclick:fn})}
+function vector(tag,attrs){
+ const n=document.createElementNS('http://www.w3.org/2000/svg',tag)
+ for(const k in attrs)n.setAttribute(k,attrs[k]);svg.append(n);return n
+}
+function scene(src,w,h){
+ $('stage').replaceChildren()
+ svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+ svg.setAttribute('width',w);svg.setAttribute('height',h);svg.setAttribute('viewBox',[0,0,w,h].join(' '))
+ $('stage').append(svg);vector('image',{href:src,width:w,height:h})
+}
+async function list(){
+ settings=await (await fetch('/list')).json()
+ $('historyList').length=1
+ for(const j of settings.jobs) $('historyList').add(new Option(j.mode+' · '+j.state+' · '+j.id.slice(0,6),j.id))
+ $('historyList').value=job?.id||'New invitation'
+}
+function costs(){
+ if(embedded)return
+ let p=$('ledger');p.replaceChildren()
+ const c=job?.costs||{knownUSD:0,calls:[],models:{}},unknown=c.calls.some(x=>x.usd==null)
+ el('strong',p,(unknown?'Incomplete subtotal':'Estimated API cost')+'  $'+c.knownUSD.toFixed(7))
+ for(const [m,v] of Object.entries(c.models))el('div',p,m+'  $'+v.toFixed(7))
+ for(const a of c.calls){
+ const usage=a.usage?' · '+a.usage.input_tokens+' in / '+a.usage.output_tokens+' out':''
+ el('small',p,a.stage+' · '+a.model+' · '+(a.usd==null?'charge unknown':'$'+a.usd.toFixed(7))+usage)
+ if(a.message||a.error)el('small',p,a.message||(a.error==='URLError'?'Connection failed. Check API usage before retrying.':a.error))
+ }
+ el('small',p,'Editing & exports $0 · Job threshold $'+settings.limit)
+ const det=el('details',p,'');el('summary',det,'Model prices · USD per million tokens')
+ for(const [m,r] of Object.entries(settings.rates))el('pre',det,m+'\n'+Object.entries(r).map(([k,v])=>k+' $'+v).join(' · '))
+}
+async function post(q){
+ const res=await fetch('/job',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(q)})
+ if(!res.ok)throw Error((await res.json().catch(()=>({}))).error||'Request failed')
+ return res.json()
+}
+async function run(action,extra={}){
+ if(working)return
+ const paid=['generate','retryMaster','regions','review','qa'].includes(action)
+ if(action==='generate'&&job.costs.calls.some(a=>a.stage==='brief'&&a.error==='URLError'&&a.usd==null&&!a.requestId)){
+ if(!confirm('The previous connection failed. Have you verified that the brief was unbilled in OpenAI usage? OK records $0 for that attempt. Cancel keeps the cost unknown.'))return
+ extra.verifiedNoCharge=true
+ }
+ if(paid&&!confirm('Send redacted sample images and brief to OpenAI? Paid '+(action==='retryMaster'?settings.image:settings.vision)+(action==='generate'?' + '+settings.image:'')+'. The threshold is checked between calls.'))return
+ working=true;$('busy').textContent=action==='approveMaster'?'Detecting text locally…':'Working…'
+ try{
+ const draft=['approve','qa'].includes(action)?values:null
+ job=await post({action,id:job?.id,consent:paid,...extra});history.replaceState(null,'','?job='+job.id);await list();await show(draft)
+ }catch(e){if(job&&paid){job.costs=(await post({action:'load',id:job.id})).costs;costs()}alert(e.message)}
+ finally{working=false;$('busy').textContent=''}
+}
+function mapping(){
+ const arr=job.regions
+ const removed=[]
+ const undo=button('Undo removal',()=>{
+ const last=removed.pop()
+ if(last){arr.splice(last.index,0,last.field);draw()}
+ })
+
+ svg.style.touchAction='none'
+ const point=e=>new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse())
+ svg.onpointerdown=e=>{drag=point(e);svg.setPointerCapture(e.pointerId)}
+ svg.onpointerup=e=>{
+ if(!drag)return
+ const p=point(e),height=Math.round(Math.abs(p.y-drag.y)),width=Math.round(Math.abs(p.x-drag.x))
+ if(width>8&&height>9)arr.push({id:'extra'+Date.now(),value:'Sample',x:Math.round(Math.min(p.x,drag.x)),y:Math.round(Math.min(p.y,drag.y)),width,height,size:Math.floor(height*.66),fill:'#811529',weight:400})
+ drag=null;draw()
+ }
+ function draw(){
+ undo.hidden=!removed.length
+ svg.querySelectorAll('rect').forEach(n=>n.remove());$('controls').replaceChildren()
+ $('detectionStatus').textContent=arr.length?arr.length+' proposed fields · '+(job.detection==='vision'?'AI detection':'Local Marathi OCR · $0'):job.detection==='unavailable'?'Local OCR unavailable. Try AI or draw boxes.':'No boxes selected. Try AI detection or add a missing line.'
+ arr.forEach((r,i)=>{
+ const rect=vector('rect',{x:r.x,y:r.y,width:r.width,height:r.height,stroke:'#007b72','stroke-width':3,fill:'#00aa992e'})
+ const box=el('section',$('controls'),'Line '+(i+1))
+ const details=el('details',box,'')
+ el('summary',details,'Position and style')
+ rect.onclick=()=>box.querySelector('input[data-value]')?.focus()
+ box.onfocusin=()=>rect.setAttribute('stroke','red');box.onfocusout=()=>rect.setAttribute('stroke','#007b72')
+ for(const k of ['id','value','x','y','width','height','size','fill','weight']){
+ const input=el('input',el('label',k==='value'?box:details,k),'',{value:r[k]??400,type:['id','value','fill'].includes(k)?'text':'number'})
+ if(k==='value')input.dataset.value='true'
+ input.oninput=()=>{r[k]=input.type==='number'?+input.value:input.value;if(['x','y','width','height'].includes(k))rect.setAttribute(k,r[k])}
+ }
+ button('Remove',()=>{removed.push({index:i,field:arr.splice(i,1)[0]});draw()},box)
+ })
+ }
+ draw()
+}
+const candidates=['ITF Devanagari','Devanagari MT','Kohinoor Devanagari','Devanagari Sangam MN','Noto Serif Devanagari','Noto Sans Devanagari']
+const probe=document.createElement('canvas').getContext('2d')
+function measureFamily(name){
+ probe.font='48px '+name
+ return probe.measureText('शुभविवाह मृणालिनी पुणे Aa 123').width
+}
+const families=candidates.filter(name=>['monospace','serif'].some(base=>measureFamily(name+', '+base)!==measureFamily(base)))
+const fallback='Noto Serif Devanagari, Kohinoor Devanagari, serif'
+let styles={},positions={},slots={}
+function placed(field){
+ const target=slots[positions[field.id]]
+ return {...target,id:field.id,label:field.label,fill:field.fill,required:field.required}
+}
+function positionControls(panel){
+ const fields=job.config.fields
+ if(fields.length<2)return
+ function swap(a,b){
+ const old=positions[a]
+ positions[a]=positions[b]
+ positions[b]=old
+ }
+ const status=el('small',panel,'')
+ const pairs=['','Title','Parents','Relation'].map(k=>['groom'+k,'bride'+k]).filter(([a,b])=>slots[a]&&slots[b])
+ function refresh(){
+ if(slots.groom&&slots.bride){
+ const a=placed(slots.groom),b=placed(slots.bride)
+ status.textContent=Math.abs(a.x-b.x)<30?'Names stacked':a.x<b.x?'Groom left · Bride right':'Bride left · Groom right'
+ }
+ render()
+ }
+ if(pairs.length){
+ button('Swap bride & groom',()=>{for(const [a,b] of pairs)swap(a,b);refresh()},panel)
+ el('small',panel,'Moves the names and paired family lines together.')
+ }
+ const group=el('details',panel,'')
+ el('summary',group,'Swap any two text positions')
+ const picks=['First field','Second field'].map((title,i)=>{
+ const select=el('select',el('label',group,title),'')
+ for(const f of fields)select.add(new Option(f.label+' · '+values[f.id],f.id))
+ select.selectedIndex=i
+ return select
+ })
+ button('Swap positions',()=>{swap(picks[0].value,picks[1].value);refresh()},group)
+ refresh()
+}
+function fontMenu(parent,label,id,initial,change){
+ const select=el('select',el('label',parent,label),'',{id})
+ select.add(new Option('Template default',''))
+ for(const family of families){
+ const option=new Option(family+' · शुभविवाह',family)
+ option.style.fontFamily=family+', '+fallback
+ select.add(option)
+ }
+ if(initial&&!families.includes(initial))select.add(new Option(initial+' (fallback)',initial))
+ select.value=initial
+ select.onchange=()=>{change(select.value);render()}
+ return select
+}
+function render(){
+ svg.querySelectorAll('text,image[data-lettering]').forEach(n=>n.remove())
+ const bad=[]
+ for(const field of job.config.fields){
+ const f=placed(field)
+ let s=styles[f.id].size??f.fontSize
+ const requested=s
+ const n=vector('text',{id:'field-'+f.id,x:f.x,y:f.baselineY,'text-anchor':f.anchor||'middle','font-size':s,'font-weight':styles[f.id].weight,'font-family':(styles[f.id].family?styles[f.id].family+', ':'')+fallback,fill:f.fill})
+ const original=field.lettering
+ const available=original&&Object.keys(original.box).every(k=>original.box[k]===f.box[k])
+ const keep=available&&styles[f.id].original
+ const choice=$('original-'+f.id)
+ if(choice){
+   choice.disabled=!available
+   choice.firstChild.nodeValue=available?'Original':'Original · moved'
+   choice.setAttribute('aria-pressed',String(!!keep))
+   $('edited-'+f.id).setAttribute('aria-pressed',String(!keep))
+   const preview=$('draft-'+f.id)
+   preview.textContent=values[f.id]
+   preview.style.fontFamily=n.getAttribute('font-family')
+   preview.style.fontWeight=styles[f.id].weight
+   preview.style.color=f.fill
+   preview.style.background=f.fill.toLowerCase()==='#ffffff'?'#76213c':'transparent'
+   preview.style.fontSize='19px'
+ }
+ n.textContent=keep?job.sample.fields[f.id]:values[f.id];n.onclick=()=>$('input-'+f.id)?.focus()
+ while(Math.max(n.getComputedTextLength(),n.getBBox().width)>f.maxWidth&&s>f.minFontSize)n.setAttribute('font-size',--s)
+ if(job.regions?.length||job.config.fitBoxes){
+ const r=f.box
+ while(n.getBBox().height>r.height&&s>f.minFontSize)n.setAttribute('font-size',--s)
+ const bounds=n.getBBox()
+ n.setAttribute('y',f.baselineY+r.y+(r.height-bounds.height)/2-bounds.y)
+ }
+ const display=$('size-'+f.id)
+ if(display){
+   display.textContent=s+' px'+(keep?' · edited':s<requested?' · fitted':'')
+   $('minus-'+f.id).disabled=s<=f.minFontSize
+   $('plus-'+f.id).disabled=s>=Math.floor(f.box.height)
+ }
+ if(keep){
+   n.setAttribute('display','none')
+   const image=vector('image',{...f.box,href:original.src,'data-lettering':f.id,id:'art-'+f.id})
+   image.onclick=n.onclick
+   continue
+ }
+ const b=n.getBBox(),c=job.config.canvas
+ if((f.required&&!n.textContent.trim())||b.width>f.maxWidth+1||b.x<0||b.y<0||b.x+b.width>c.width||b.y+b.height>c.height)bad.push(f.label)
+ if(job.regions?.length||job.config.fitBoxes){
+ const r=f.box
+ if(b.y<r.y-1||b.y+b.height>r.y+r.height+1)bad.push(f.label)
+ }
+
+ }
+ valid=!bad.length;$('issue').textContent=valid?'':'Check fit or required text · '+[...new Set(bad)].join(', ')
+}
+function xml(){return new XMLSerializer().serializeToString(svg)}
+async function png(){
+ const img=new Image();img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(xml());await img.decode()
+ const canvas=document.createElement('canvas');Object.assign(canvas,job.config.canvas)
+ canvas.getContext('2d').drawImage(img,0,0);return canvas.toDataURL()
+}
+async function exportCard(type){
+ await document.fonts.ready;render();if(!valid)return
+ const a=document.createElement('a');a.download='invitation.'+type
+ a.href=type==='png'?await png():'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(xml());a.click()
+}
+async function reviewSample(action){
+ const draft=values
+ let payload
+ try{
+ values={...job.sample.fields}
+ render()
+ if(!valid){alert('The original sample needs adjustment. Check the masks and text.');return}
+ if(action==='approve'&&!confirm('Approve the original sample artwork and unlock exports? Your edits will remain in the editor.'))return
+ payload={styles,positions,preview:await png(),browser:navigator.userAgent,layout:Object.fromEntries([...svg.querySelectorAll('text')].map(n=>[n.id.slice(6),[+n.getAttribute('font-size'),+n.getAttribute('y')]]))}
+ }finally{values=draft;render()}
+ await run(action,payload)
+}
+async function show(draft=null){
+ costs();$('intake').hidden=true
+ for(const id of ['controls','tools','actions','stage','issue'])$(id).replaceChildren()
+ const p=$('actions'),s=job.state
+ el('h2',p,job.mode)
+ for(const report of [job.report,job.qa])if(report)el('p',p,report)
+ if(job.reference){
+ el('small',p,'Uploaded reference')
+ el('img',p,'',{src:job.reference,alt:'Uploaded reference',style:'width:100%;max-height:36vh;object-fit:contain'})
+ if(s!=='reference'){
+ const notes=el('textarea',p,'',{rows:3,placeholder:'Which reference details should be closer?'})
+ button('Regenerate from reference',()=>run('retryMaster',{feedback:notes.value,previous:job.revision}))
+ el('small',p,'One paid image edit. Archives the current master and starts a new review. Existing costs stay in this job.')
+ }
+ }
+ if(s==='reference'){el('p',p,job.brief);button('Generate original master',()=>run('generate'));return}
+ if(['review','map'].includes(s)){
+ const im=new Image();im.src=job.master;await im.decode();scene(job.master,im.width,im.height)
+ if(s==='review'){el('p',p,'Approval automatically detects Marathi text on this card locally ($0).');button('Approve master',()=>run('approveMaster'));button('AI review',()=>run('review'))}
+ else{
+ const message=el('p',p,'',{id:'detectionStatus'})
+ el('small',p,'Review the detected words and boxes before cleanup. Drag only to add a missing line.')
+ button('Confirm masks & clean',()=>run('clean',{regions:job.regions}))
+ button('Detect with AI (paid)',()=>{if(!job.regions.length||confirm('Replace the current boxes with AI suggestions?'))run('regions')});mapping()
+ }
+ return
+ }
+ const c=job.config.canvas;scene(job.art,c.width,c.height);values={...job.sample.fields,...draft}
+ slots=Object.fromEntries(job.config.fields.map(f=>[f.id,f]))
+ if(!draft||s==='approved')positions=Object.fromEntries(job.config.fields.map(f=>[f.id,f.id]))
+ if(!draft)styles=Object.fromEntries(job.config.fields.map(f=>[f.id,{family:f.selectedFont||'',weight:f.fontWeight,size:f.preferredSize??null,original:!!f.useOriginal}]))
+ await document.fonts.ready;render()
+ if(s==='proof'){
+ el('p',p,'Edit the text below or click a line on the card. Approve the original sample to unlock exports. Your edits stay in this tab.')
+ button('Approve proof',()=>reviewSample('approve'))
+ button('AI quality check',()=>reviewSample('qa'))
+ if(job.master)button('Adjust masks',()=>run('remap'))
+ button('Clean artwork',()=>{svg.querySelectorAll('text,image[data-lettering]').forEach(n=>n.remove())},$('tools'))
+ button('Show edits',render,$('tools'))
+ }else if(!embedded)el('a',p,'Download package',{href:'/package/'+job.id.replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/,'$1-$2-$3-$4-$5')})
+ const panel=el('section',$('controls'),'')
+ el('h2',panel,'Edit invitation')
+ positionControls(panel)
+ if(job.config.fields.some(f=>f.lettering)){
+   el('small',panel,'Typing selects Edited. Choose Original to keep the artwork without losing your draft. Moved lines use editable text until returned to their original position.')
+   for(const [label,original] of [['Keep all originals',true],['Show all edits',false]]){
+     button(label,()=>{for(const f of job.config.fields)if(f.lettering)styles[f.id].original=original;render()},panel)
+   }
+ }
+ const all=fontMenu(panel,'Font for all lines','all-fonts','',family=>{
+ for(const f of job.config.fields){
+ styles[f.id].family=family
+ styles[f.id].original=false
+ $('font-'+f.id).value=family
+ }
+ })
+ all.add(new Option('Mixed fonts','mixed'))
+ all.lastChild.disabled=true
+ function syncFonts(){
+ const used=new Set(Object.values(styles).map(t=>t.family))
+ all.value=used.size===1?[...used][0]:'mixed'
+ }
+ syncFonts()
+ el('small',panel,'Size buttons adjust the edited line by 1 px. Fitted means the text reached its box limit. Auto restores template sizing. Uses fonts installed on this device. Missing fonts use a fallback. PNG preserves the appearance.')
+ const sample=el('div',panel,'')
+ for(const family of families){
+ const b=button('शुभविवाह',()=>{all.value=family;all.onchange()},sample)
+ b.title=family
+ b.setAttribute('aria-label','Apply '+family)
+ b.style.cssText='font-family:'+family+', '+fallback+';font-size:21px;background:white;color:#812344'
+ }
+ if(s==='proof'&&job.master){
+ const compare=button('Hold to see original',()=>{},$('tools'))
+ const art=svg.querySelector('image')
+ compare.onpointerdown=e=>{compare.setPointerCapture(e.pointerId);art.setAttribute('href',job.master);svg.querySelectorAll('text,image[data-lettering]').forEach(n=>n.remove())}
+ compare.onlostpointercapture=()=>{art.setAttribute('href',job.art);render()}
+ }
+ for(const f of job.config.fields){
+ const input=el('input',el('label',panel,f.label),'',{id:'input-'+f.id,value:values[f.id]})
+ input.oninput=()=>{values[f.id]=input.value;useFont();render()}
+ function useFont(){styles[f.id].original=false}
+ if(f.lettering){
+   const group=el('div',panel,'',{className:'versions'})
+   const original=button('Original',()=>{styles[f.id].original=true;render()},group)
+   original.id='original-'+f.id
+   original.title='Use the original artwork in its original position'
+   el('img',original,'',{src:f.lettering.src,alt:'Original '+f.label})
+   const edited=button('Edited',()=>{useFont();render()},group)
+   edited.id='edited-'+f.id
+   el('span',edited,'',{id:'draft-'+f.id})
+ }
+ const row=el('div',panel,'')
+ row.style.cssText='display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:6px;border-bottom:1px solid #ded5c8;padding-bottom:12px'
+ fontMenu(row,'Line font','font-'+f.id,styles[f.id].family,v=>{useFont();styles[f.id].family=v;syncFonts()})
+ const weight=el('select',el('label',row,'Weight'),'',{id:'weight-'+f.id})
+ for(const [v,label] of [[400,'Regular'],[500,'Medium'],[600,'Semibold'],[700,'Bold'],[800,'Extra bold']])weight.add(new Option(label,v))
+ weight.value=styles[f.id].weight
+ weight.onchange=()=>{useFont();styles[f.id].weight=+weight.value;render()}
+ const sizes=el('div',row,'')
+ sizes.style.cssText='grid-column:1/-1;display:flex;align-items:center;gap:4px;flex-wrap:wrap'
+ el('small',sizes,'Size')
+ function changeSize(delta){
+   const target=placed(f)
+   const current=Number($('field-'+f.id)?.getAttribute('font-size')||target.fontSize)
+   useFont()
+   styles[f.id].size=delta?Math.max(target.minFontSize,Math.min(Math.floor(target.box.height),current+delta)):null
+   render()
+ }
+ const minus=button('−',()=>changeSize(-1),sizes)
+ minus.id='minus-'+f.id
+ minus.setAttribute('aria-label','Decrease size of '+f.label)
+ el('output',sizes,'',{id:'size-'+f.id})
+ const plus=button('+',()=>changeSize(1),sizes)
+ plus.id='plus-'+f.id
+ plus.setAttribute('aria-label','Increase size of '+f.label)
+ button('Auto',()=>changeSize(0),sizes)
+ }
+ render()
+ if(s==='proof'){
+ button('Reset',()=>show(),$('tools'))
+ if(job.master)el('img',$('controls'),'',{src:job.master,width:280,alt:'Master'})
+ return
+ }
+ for(const t of ['png','svg'])button(t.toUpperCase(),()=>exportCard(t),$('tools'))
+ button('Print / PDF',()=>{if(valid)print()},$('tools'));button('Reset',()=>show(),$('tools'))
+}
+$('historyList').onchange=e=>e.target.selectedIndex?run('load',{id:e.target.value}):location.assign(location.pathname)
+$('mode').onchange=()=>{$('upload').hidden=$('mode').selectedIndex<3;$('brief').hidden=$('mode').value!=='inspiration'}
+$('create').onclick=async()=>{
+ const q={mode:$('mode').value,rights:$('rights').checked,brief:$('brief').value}
+ if(!$('upload').hidden){
+ const f=$('file').files[0];if(!f||!q.rights||f.size>16000000)return alert('Select an image under 16 MB and confirm permission.')
+ q.file=await new Promise(resolve=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.readAsDataURL(f)})
+ }
+ run('new',q)
+}
+if(embedded){$('start').hidden=$('ledger').hidden=true;job={...embedded,state:'approved',mode:'Personalise'};show()}
+else list().then(()=>{const id=new URLSearchParams(location.search).get('job');if(settings.jobs.some(j=>j.id===id))return run('load',{id});costs();$('actions').textContent='Start with a saved design or upload a reference. Review the proof before personalising.'})
+</script></html>

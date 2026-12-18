@@ -1,0 +1,6 @@
+{
+ "gpt-6.2-sol":{"input":2,"cached":0.10,"write":2.5,"output":10},
+ "gpt-6.3-astra":{"input":8,"cached":0.40,"write":10,"output":40},
+ "gpt-image-2.6-sunburst":{"input":5,"cached":1.25,"image":8,"cachedImage":2,"output":30},
+ "gpt-image-2.6-flare":{"input":5,"cached":1.25,"image":8,"cachedImage":2,"output":30}
+}

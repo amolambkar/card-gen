@@ -1,0 +1,1 @@
+Compare master, cleaned plate and rendered sample. Report ghost text, changes to protected artwork, clipping, spelling, alignment and contrast problems. Explain uncertainties.

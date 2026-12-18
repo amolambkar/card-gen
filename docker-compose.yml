@@ -1,0 +1,11 @@
+services:
+  studio:
+    build: .
+    ports: ["127.0.0.1:18765:18765"]
+    volumes:
+      - ./jobs:/studio/jobs
+      - ./fixtures:/studio/fixtures:ro
+      - ./rates.json:/studio/rates.json:ro
+    env_file:
+      - path: .env
+        required: false
